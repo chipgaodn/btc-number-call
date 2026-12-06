@@ -19,8 +19,13 @@
 //
 // Deterministic: the text below is a fixed constant; no clock, no network,
 // no randomness. Every run writes byte-identical output.
+//
+// Revise 1 (2026-12-06): output-file existence check. The output directory
+// is created with mkdirSync (recursive) before any write, and its existence
+// is verified explicitly right before writing, so a missing output dir can
+// never silently drop the entry — the run fails loudly instead.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ENTRY =
@@ -49,5 +54,23 @@ if (sentences.length > 2) {
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "entry.txt"), ENTRY + "\n", "utf8");
-console.log(`Wrote ${ENTRY.length} chars to ${join(outDir, "entry.txt")}`);
+const outPath = join(outDir, "entry.txt");
+// Existence check: the output directory must exist before we write.
+// mkdirSync above creates it (recursive); if it is still missing, the
+// environment is broken and we must fail loudly, not write nowhere.
+if (!existsSync(outDir)) {
+  throw new Error(`output directory does not exist after mkdir: ${outDir}`);
+}
+writeFileSync(outPath, ENTRY + "\n", "utf8");
+// Revise 2 (2026-12-06): write-back verification. Read the file back and
+// confirm its bytes are exactly the entry text; throw on any mismatch so a
+// partial or corrupted write can never pass as a valid entry.
+const written = readFileSync(outPath, "utf8");
+if (written !== ENTRY + "\n") {
+  throw new Error(
+    `write-back verification failed for ${outPath}: ` +
+      `expected ${ENTRY.length + 1} bytes, read ${written.length} bytes`,
+  );
+}
+console.log(`Wrote ${ENTRY.length} chars to ${outPath}`);
+console.log(`Verified ${outPath}: ${written.length} bytes match the entry (${ENTRY.length} chars).`);
